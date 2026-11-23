@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
@@ -222,8 +223,14 @@ func (s *Server) handleHarnessRegister(w http.ResponseWriter, r *http.Request) {
 		RedirectURIs []string `json:"redirect_uris"`
 	}
 	// Registration metadata has many optional fields; only these matter, so
-	// unknown ones are ignored rather than refused (RFC 7591 §2).
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	// unknown ones are ignored rather than refused (RFC 7591 §2). The whole
+	// body is kept as sent, for the client's page.
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		oauthError(w, http.StatusBadRequest, "invalid_client_metadata", err.Error())
+		return
+	}
+	if err := json.Unmarshal(body, &req); err != nil {
 		oauthError(w, http.StatusBadRequest, "invalid_client_metadata", "invalid JSON: "+err.Error())
 		return
 	}
@@ -255,7 +262,8 @@ func (s *Server) handleHarnessRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := s.db.ExecContext(r.Context(),
-		`INSERT INTO harness_clients (client_id, name, redirect_uris) VALUES (?, ?, ?)`, clientID, name, string(uris)); err != nil {
+		`INSERT INTO harness_clients (client_id, name, redirect_uris, registration) VALUES (?, ?, ?, ?)`,
+		clientID, name, string(uris), string(body)); err != nil {
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -656,6 +664,7 @@ func (s *Server) issueTokens(w http.ResponseWriter, r *http.Request, grantID, cl
 // ---- the Clients page's API
 //
 //	GET    /api/clients       every grant: client, group, created, last used
+//	GET    /api/clients/{id}  one grant, with its registration and sessions
 //	DELETE /api/clients/{id}  revoke a grant
 
 func (s *Server) handleClients(w http.ResponseWriter, r *http.Request, rest string) {
@@ -699,6 +708,10 @@ func (s *Server) handleClients(w http.ResponseWriter, r *http.Request, rest stri
 	id, err := strconv.ParseInt(rest, 10, 64)
 	if err != nil {
 		writeJSONError(w, http.StatusNotFound, "not found")
+		return
+	}
+	if r.Method == http.MethodGet {
+		s.handleClient(w, r, id)
 		return
 	}
 	if r.Method != http.MethodDelete {

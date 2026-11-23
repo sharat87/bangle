@@ -128,8 +128,31 @@ func (s *Server) gatewayMiddleware(groupID int64) mcp.Middleware {
 	return func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 			switch method {
+			case "initialize":
+				if err := s.recordSession(ctx, req); err != nil {
+					return nil, err
+				}
+			case "notifications/roots/list_changed":
+				// Detached: there's no client request to send roots/list
+				// on, so it goes out on the standalone stream, which is
+				// open by now.
+				if session := req.GetSession().(*mcp.ServerSession); offersRoots(session) {
+					go s.askRoots(context.WithoutCancel(ctx), session)
+				}
 			case "tools/list":
+				// A session's first tools/list also asks for its roots
+				// (client_sessions.go), alongside reading the members.
+				session := req.GetSession().(*mcp.ServerSession)
+				unasked, err := s.rootsUnasked(ctx, session)
+				if err != nil {
+					return nil, err
+				}
+				var wg sync.WaitGroup
+				if unasked {
+					wg.Go(func() { s.askRoots(ctx, session) })
+				}
 				tools, _, err := s.groupTools(ctx, groupID)
+				wg.Wait()
 				if err != nil {
 					return nil, err
 				}

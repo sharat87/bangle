@@ -1,12 +1,18 @@
-import { Ban, Check, X } from "lucide-preact"
+import { Ban, Check, History, X } from "lucide-preact"
 import { useState } from "preact/hooks"
 import { api, useFetched } from "./api"
 import { groupPath, iconSize, Time } from "./common"
+import { JSONView } from "./json"
+
+export function clientPath(id) {
+	return `/clients/${id}`
+}
 
 // ---- /clients
 //
 // Every approval a harness got on the consent page (harness_oauth.go's
 // grants): which client, for which group, when, and when it was last used.
+// A row opens the client's page.
 
 export function ClientsPage() {
 	const [clients, reload] = useFetched("/api/clients")
@@ -38,8 +44,12 @@ export function ClientsPage() {
 					</thead>
 					<tbody>
 						{clients.data.map((c) => (
-							<tr key={c.id}>
-								<td>{c.client_name}</td>
+							<tr key={c.id} class="linked">
+								<td>
+									<a class="row-link" href={clientPath(c.id)}>
+										{c.client_name}
+									</a>
+								</td>
 								<td>
 									<a href={groupPath(c.group)}>{c.group}</a>
 								</td>
@@ -49,7 +59,7 @@ export function ClientsPage() {
 								<td>
 									<Time value={c.last_used_at} />
 								</td>
-								<td>
+								<td class="row-actions">
 									<RevokeButton client={c} onRevoke={reload} />
 								</td>
 							</tr>
@@ -61,7 +71,130 @@ export function ClientsPage() {
 	)
 }
 
-function RevokeButton({ client, onRevoke }) {
+// ---- /clients/<id>
+//
+// One grant and everything its client said about itself
+// (internal/server/client_sessions.go): its registration, and per MCP
+// session its initialize, User-Agent and roots.
+
+export function ClientPage({ id }) {
+	const [client] = useFetched(`/api/clients/${encodeURIComponent(id)}`)
+	if (client.state === "loading") return <p class="muted">Loading…</p>
+	if (client.state === "failed")
+		return (
+			<>
+				<h1>Client {id}</h1>
+				<p class="error">{client.error}</p>
+			</>
+		)
+	const c = client.data
+	const latest = c.sessions[0]
+	return (
+		<>
+			<h1>{c.client_name}</h1>
+			<p class="muted title-sub">
+				Group <a href={groupPath(c.group)}>{c.group}</a>, approved <Time value={c.created_at} />, last used{" "}
+				<Time value={c.last_used_at} />
+			</p>
+			<div class="row under-title">
+				<a class="button quiet" href={`/calls?client=${encodeURIComponent(c.client_name)}`}>
+					<History size={iconSize} /> Call history
+				</a>
+				<RevokeButton client={c} onRevoke={() => location.assign("/clients")} label="Revoke" />
+			</div>
+
+			<h2>Sessions</h2>
+			<p class="muted">
+				Each time the agent connects, newest first, as it described itself. Roots are what it says it's
+				working in, usually its project folder; Bangle asks for them when the agent offers them. Kept for 90
+				days.
+			</p>
+			{c.sessions.length === 0 ? (
+				<p class="muted">No sessions recorded yet. They are recorded from the next time the agent connects.</p>
+			) : (
+				<table>
+					<thead>
+						<tr>
+							<th>Started</th>
+							<th>Client</th>
+							<th>Roots</th>
+							<th>User-Agent</th>
+						</tr>
+					</thead>
+					<tbody>
+						{c.sessions.map((se) => (
+							<tr key={se.id}>
+								<td>
+									<Time value={se.created_at} />
+								</td>
+								<td>
+									<ClientInfo info={se.initialize.clientInfo} />
+								</td>
+								<td>
+									<Roots session={se} />
+								</td>
+								<td>{se.user_agent ? <code>{se.user_agent}</code> : <span class="muted">none</span>}</td>
+							</tr>
+						))}
+					</tbody>
+				</table>
+			)}
+			{latest && (
+				<details>
+					<summary>The latest session's initialize request</summary>
+					<JSONView value={latest.initialize} />
+				</details>
+			)}
+
+			<h2>Registration</h2>
+			<p class="muted">
+				What the agent sent when it registered (OAuth dynamic client registration). Its browser came back to{" "}
+				{c.redirect_uris.map((u, i) => (
+					<span key={u}>
+						{i > 0 && ", "}
+						<code>{u}</code>
+					</span>
+				))}
+				.
+			</p>
+			{c.registration === null ? (
+				<p class="muted">Not recorded: this client registered before Bangle kept registrations.</p>
+			) : (
+				<JSONView value={c.registration} />
+			)}
+		</>
+	)
+}
+
+function ClientInfo({ info }) {
+	if (!info) return <span class="muted">not given</span>
+	return (
+		<>
+			{info.title || info.name} <span class="muted">{info.version}</span>
+		</>
+	)
+}
+
+// Roots says what the session's roots are, or why there are none: the
+// client doesn't offer them, hasn't answered yet, or answering failed.
+function Roots({ session }) {
+	if (session.roots_error) return <span class="error">{session.roots_error}</span>
+	if (session.roots === null)
+		return <span class="muted">{session.initialize.capabilities?.roots ? "not answered" : "not offered"}</span>
+	if (session.roots.length === 0) return <span class="muted">none</span>
+	return session.roots.map((r) => (
+		<div key={r.uri} title={r.name || undefined}>
+			<code>{rootPath(r.uri)}</code>
+		</div>
+	))
+}
+
+// rootPath shows a file:// root as the path it names.
+function rootPath(uri) {
+	return uri.startsWith("file://") ? uri.slice("file://".length) : uri
+}
+
+function RevokeButton({ client, onRevoke, label }) {
 	const [error, setError] = useState(null)
 	async function revoke() {
 		if (!confirm(`Revoke ${client.client_name}'s access to ${client.group}?`)) return
@@ -77,6 +210,7 @@ function RevokeButton({ client, onRevoke }) {
 		<>
 			<button type="button" class="danger" title="Revoke" aria-label="Revoke" onClick={revoke}>
 				<Ban size={iconSize} />
+				{label && ` ${label}`}
 			</button>
 			{error && <span class="error">{error}</span>}
 		</>

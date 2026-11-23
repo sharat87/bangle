@@ -185,6 +185,26 @@ way it logs in to any remote MCP server:
 - The Connected Clients page lists grants (client, group, approved, last used: updated at most once a minute)
   and revokes them. Deleting a group revokes its grants.
 
+## What a harness says about itself (`client_sessions.go`)
+
+- Registration keeps the whole DCR body as sent (`harness_clients.registration`). Claude Code names
+  itself `Claude Code (<entry name>)` there; that's the only place its name appears.
+- **Every MCP session a grant opens is a `harness_sessions` row,** written by the gateway middleware
+  before the `initialize` is answered: the initialize params (clientInfo, capabilities, protocol
+  version) and the `User-Agent`. The go-sdk serializes `capabilities.roots` as `{}` whether or not
+  the client offered it, so it's rewritten from `RootsV2` (`initializeJSON`).
+- **Roots:** if the client offers them, Bangle sends `roots/list` during the session's first
+  `tools/list`, in parallel with reading the members, and again (detached) on
+  `notifications/roots/list_changed`, and stores the answer or the error. It's sent during a
+  request because a server's request goes out on the stream of the client request whose context it
+  carries, else on the standalone stream, which Claude Code hadn't opened right after `initialized`.
+  Roots are usually the project folder, which nothing else tells Bangle; with Claude Code's shared
+  logins (one per entry name and URL), they're what tells two projects' sessions apart.
+- The timeout is 5 s, kept short because the go-sdk's session `Close` waits for outgoing requests:
+  a client that ends its session without answering holds its own DELETE until it runs out.
+- Sessions go after 90 days, checked on insert. They go with their grant.
+- `GET /api/clients/{id}` is one grant with its registration and latest 50 sessions.
+
 ## The audit (`audit.go`)
 
 - **Every `tools/call` the gateway forwards, and every call from a tool's page, is recorded** in `tool_calls`: when, the grant's client
@@ -210,7 +230,8 @@ way it logs in to any remote MCP server:
 - `/groups` (table), `/add-group`, and `/groups/<name>`: how to connect a coding agent (the exact
   `claude mcp add` command, naming the entry `<group>-bangle` so it can't clash with an older entry;
   any OAuth-capable MCP client works), members as checkboxes, and the members' live tools, with members left out and why.
-- `/clients` (grants, with revoke), and `/consent/<id>`.
+- `/clients` (grants, with revoke), `/clients/<id>` (one grant: its sessions with client, roots and
+  User-Agent, the latest initialize, the registration, and a link to its calls), and `/consent/<id>`.
 - `/servers/<name>/tools/<tool>` (one tool, and a form to call it).
 - `/calls` (the audit, newest first; `?client=`, `?group=`, `?server=` filter it) and `/calls/<id>`
   (arguments, the result's text as the model read it, and the raw result). JSON is highlighted, and a
@@ -372,6 +393,7 @@ Backend:
   routing a call to its member.
 - `internal/server/harness_oauth.go`: Bangle as AS for harnesses: metadata, DCR, authorize, consent,
   token, the gateway's bearer check, and the clients API (`/api/clients`).
+- `internal/server/client_sessions.go`: recording sessions, asking for roots, and `/api/clients/{id}`.
 - `internal/server/audit.go`: the tool call audit, its pruning, and `/api/calls`.
 - `internal/server/upstream_test.go`: upstream OAuth against `fakeUpstream`, an httptest MCP server
   plus its AS.
@@ -406,8 +428,8 @@ Frontend:
   endpoint, and never logged.
 - `servers` holds a server's config (URL, scopes) and `auth_error`. `server_tokens`
   holds its login, one row per server, keyed by id so a rename keeps it.
-- `groups` and `group_servers`; `harness_clients` (registrations) and `harness_grants` (one per
-  approval, token hashes only); `tool_calls` (the audit, arguments and results sealed, 90 days).
+- `groups` and `group_servers`; `harness_clients` (registrations, with the body as sent),
+  `harness_grants` (one per approval, token hashes only) and `harness_sessions` (one per MCP session); `tool_calls` (the audit, arguments and results sealed, 90 days).
 
 ## Plan (not built yet)
 

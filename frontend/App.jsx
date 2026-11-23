@@ -1,7 +1,7 @@
 import { Boxes, History, KeyRound, Server } from "lucide-preact"
 import { useFetched } from "./api"
 import { CallPage, CallsPage } from "./calls"
-import { ClientsPage, ConsentPage } from "./clients"
+import { ClientPage, ClientsPage, ConsentPage } from "./clients"
 import { iconSize } from "./common"
 import { AddGroupPage, GroupPage, GroupsPage } from "./groups"
 import { AddServerPage, ServerPage, ServersPage } from "./servers"
@@ -17,6 +17,7 @@ import { ToolPage } from "./toolcall"
 //   /add-group        the add-group form
 //   /groups/<name>    one group: how to connect an agent, members, tools
 //   /clients          approved coding agents, with revoke
+//   /clients/<id>     one: its registration, sessions and roots
 //   /calls            the audit: every tool call, newest first, filterable
 //   /calls/<id>       one call, with its arguments and result
 //   /consent/<id>     the consent page a harness's login lands on
@@ -29,6 +30,7 @@ const routes = [
 	[/^\/add-group$/, () => <AddGroupPage />, "groups"],
 	[/^\/groups\/([^/]+)$/, (name) => <GroupPage name={name} />, "groups"],
 	[/^\/clients$/, () => <ClientsPage />, "clients"],
+	[/^\/clients\/([^/]+)$/, (id) => <ClientPage id={id} />, "clients"],
 	[/^\/calls$/, () => <CallsPage />, "calls"],
 	[/^\/calls\/([^/]+)$/, (id) => <CallPage id={id} />, "calls"],
 	[/^\/consent\/([^/]+)$/, (id) => <ConsentPage id={id} />, null],

@@ -49,8 +49,9 @@ func addGroup(t *testing.T, s *Server, name string, servers ...string) {
 // harnessLogin logs a client in to a group the way a harness does, with the
 // go-sdk's own OAuth client: discovery from the 401, DCR, then the browser
 // part (here: follow /oauth/authorize to the consent page and approve).
-// It returns a session on the group's endpoint.
-func harnessLogin(t *testing.T, s *Server, live *httptest.Server, group, decision string) (*mcp.ClientSession, error) {
+// It returns a session on the group's endpoint. The client offers roots
+// only when given some.
+func harnessLogin(t *testing.T, s *Server, live *httptest.Server, group, decision string, roots ...*mcp.Root) (*mcp.ClientSession, error) {
 	t.Helper()
 	noFollow := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	handler, err := auth.NewAuthorizationCodeHandler(&auth.AuthorizationCodeHandlerConfig{
@@ -96,7 +97,14 @@ func harnessLogin(t *testing.T, s *Server, live *httptest.Server, group, decisio
 	if err != nil {
 		t.Fatal(err)
 	}
-	client := mcp.NewClient(&mcp.Implementation{Name: "test-harness", Version: "1"}, nil)
+	// Without roots, the client doesn't offer them: a session closed right
+	// after connecting would otherwise wait out Bangle's roots/list.
+	var opts *mcp.ClientOptions
+	if len(roots) == 0 {
+		opts = &mcp.ClientOptions{Capabilities: &mcp.ClientCapabilities{}}
+	}
+	client := mcp.NewClient(&mcp.Implementation{Name: "test-harness", Version: "1"}, opts)
+	client.AddRoots(roots...)
 	return client.Connect(context.Background(), &mcp.StreamableClientTransport{
 		Endpoint:     live.URL + "/g/" + group + "/mcp",
 		OAuthHandler: handler,
@@ -483,5 +491,66 @@ func TestSetServerGroups(t *testing.T) {
 	}
 	if members("a") != "other" || members("b") != "local other" {
 		t.Fatalf("after leaving a: a %q, b %q", members("a"), members("b"))
+	}
+}
+
+// A client's page shows what it said about itself: its registration, and
+// per session its initialize, User-Agent and roots (client_sessions.go).
+func TestClientDetails(t *testing.T) {
+	s, live := newLiveServer(t)
+	addGroup(t, s, "work")
+	session, err := harnessLogin(t, s, live, "work", "approve", &mcp.Root{URI: "file:///src/kite", Name: "kite"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+
+	var grantID int64
+	if err := s.db.QueryRow(`SELECT id FROM harness_grants`).Scan(&grantID); err != nil {
+		t.Fatal(err)
+	}
+	// Roots are asked for during the first tools/list, and stored before
+	// it's answered.
+	if _, err := session.ListTools(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+
+	w := call(t, s, "GET", fmt.Sprintf("/api/clients/%d", grantID), nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("client: %d %s", w.Code, w.Body.String())
+	}
+	var got struct {
+		ClientName   string `json:"client_name"`
+		Registration struct {
+			ClientName string `json:"client_name"`
+		} `json:"registration"`
+		Sessions []struct {
+			UserAgent  string `json:"user_agent"`
+			Initialize struct {
+				ClientInfo   struct{ Name, Version string } `json:"clientInfo"`
+				Capabilities map[string]json.RawMessage     `json:"capabilities"`
+			} `json:"initialize"`
+			Roots      []struct{ URI, Name string } `json:"roots"`
+			RootsError *string                      `json:"roots_error"`
+		} `json:"sessions"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.ClientName != "Test Harness" || got.Registration.ClientName != "Test Harness" {
+		t.Errorf("names: %q, registration %q", got.ClientName, got.Registration.ClientName)
+	}
+	if len(got.Sessions) != 1 {
+		t.Fatalf("sessions: %s", w.Body.String())
+	}
+	se := got.Sessions[0]
+	if se.Initialize.ClientInfo.Name != "test-harness" || se.Initialize.ClientInfo.Version != "1" || se.UserAgent == "" {
+		t.Errorf("session: %s", w.Body.String())
+	}
+	if _, ok := se.Initialize.Capabilities["roots"]; !ok {
+		t.Errorf("initialize has no roots capability: %s", w.Body.String())
+	}
+	if se.RootsError != nil || len(se.Roots) != 1 || se.Roots[0].URI != "file:///src/kite" {
+		t.Errorf("roots: %s", w.Body.String())
 	}
 }
