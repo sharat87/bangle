@@ -665,6 +665,8 @@ func (s *Server) issueTokens(w http.ResponseWriter, r *http.Request, grantID, cl
 //
 //	GET    /api/clients       every grant: client, group, created, last used
 //	GET    /api/clients/{id}  one grant, with its registration and sessions
+//	POST   /api/clients/{id}/sessions/{session}/{request}  ask an open session
+//	       (client_sessions.go)
 //	DELETE /api/clients/{id}  revoke a grant
 
 func (s *Server) handleClients(w http.ResponseWriter, r *http.Request, rest string) {
@@ -703,6 +705,17 @@ func (s *Server) handleClients(w http.ResponseWriter, r *http.Request, rest stri
 			return
 		}
 		writeJSON(w, http.StatusOK, out)
+		return
+	}
+	// {id}/sessions/{session}/{request}: a request to one of its sessions.
+	if parts := strings.Split(rest, "/"); len(parts) == 4 && parts[1] == "sessions" {
+		grantID, err1 := strconv.ParseInt(parts[0], 10, 64)
+		rowID, err2 := strconv.ParseInt(parts[2], 10, 64)
+		if err1 != nil || err2 != nil {
+			writeJSONError(w, http.StatusNotFound, "not found")
+			return
+		}
+		s.handleClientRequest(w, r, grantID, rowID, parts[3])
 		return
 	}
 	id, err := strconv.ParseInt(rest, 10, 64)

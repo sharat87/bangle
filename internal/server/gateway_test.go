@@ -53,6 +53,18 @@ func addGroup(t *testing.T, s *Server, name string, servers ...string) {
 // only when given some.
 func harnessLogin(t *testing.T, s *Server, live *httptest.Server, group, decision string, roots ...*mcp.Root) (*mcp.ClientSession, error) {
 	t.Helper()
+	// Without roots, the client doesn't offer them: a session closed right
+	// after connecting would otherwise wait out Bangle's roots/list.
+	var opts *mcp.ClientOptions
+	if len(roots) == 0 {
+		opts = &mcp.ClientOptions{Capabilities: &mcp.ClientCapabilities{}}
+	}
+	return harnessLoginWith(t, s, live, group, decision, opts, roots...)
+}
+
+// harnessLoginWith is harnessLogin with the client's options.
+func harnessLoginWith(t *testing.T, s *Server, live *httptest.Server, group, decision string, opts *mcp.ClientOptions, roots ...*mcp.Root) (*mcp.ClientSession, error) {
+	t.Helper()
 	noFollow := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	handler, err := auth.NewAuthorizationCodeHandler(&auth.AuthorizationCodeHandlerConfig{
 		DynamicClientRegistrationConfig: &auth.DynamicClientRegistrationConfig{
@@ -96,12 +108,6 @@ func harnessLogin(t *testing.T, s *Server, live *httptest.Server, group, decisio
 	})
 	if err != nil {
 		t.Fatal(err)
-	}
-	// Without roots, the client doesn't offer them: a session closed right
-	// after connecting would otherwise wait out Bangle's roots/list.
-	var opts *mcp.ClientOptions
-	if len(roots) == 0 {
-		opts = &mcp.ClientOptions{Capabilities: &mcp.ClientCapabilities{}}
 	}
 	client := mcp.NewClient(&mcp.Implementation{Name: "test-harness", Version: "1"}, opts)
 	client.AddRoots(roots...)
@@ -552,5 +558,62 @@ func TestClientDetails(t *testing.T) {
 	}
 	if se.RootsError != nil || len(se.Roots) != 1 || se.Roots[0].URI != "file:///src/kite" {
 		t.Errorf("roots: %s", w.Body.String())
+	}
+}
+
+// The client's page sends an open session ping, roots/list, elicitation and
+// sampling, each answered by the client.
+func TestClientRequests(t *testing.T) {
+	s, live := newLiveServer(t)
+	addGroup(t, s, "work")
+	session, err := harnessLoginWith(t, s, live, "work", "approve", &mcp.ClientOptions{
+		ElicitationHandler: func(_ context.Context, req *mcp.ElicitRequest) (*mcp.ElicitResult, error) {
+			return &mcp.ElicitResult{Action: "accept", Content: map[string]any{"answer": "echo: " + req.Params.Message}}, nil
+		},
+		CreateMessageHandler: func(_ context.Context, req *mcp.CreateMessageRequest) (*mcp.CreateMessageResult, error) {
+			return &mcp.CreateMessageResult{Model: "test-model", Role: "assistant", Content: &mcp.TextContent{Text: "sampled"}}, nil
+		},
+	}, &mcp.Root{URI: "file:///src/kite"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	var grantID, rowID int64
+	if err := s.db.QueryRow(`SELECT grant_id, id FROM harness_sessions`).Scan(&grantID, &rowID); err != nil {
+		t.Fatal(err)
+	}
+	ask := func(request string, body any) (int, map[string]any) {
+		t.Helper()
+		w := call(t, s, "POST", fmt.Sprintf("/api/clients/%d/sessions/%d/%s", grantID, rowID, request), body)
+		var out map[string]any
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+			t.Fatalf("%s: %s", request, w.Body.String())
+		}
+		return w.Code, out
+	}
+	if code, out := ask("ping", map[string]any{}); code != http.StatusOK {
+		t.Errorf("ping: %d %v", code, out)
+	}
+	if code, out := ask("roots", map[string]any{}); code != http.StatusOK || !strings.Contains(fmt.Sprint(out["result"]), "file:///src/kite") {
+		t.Errorf("roots: %d %v", code, out)
+	}
+	schema := map[string]any{"type": "object", "properties": map[string]any{"answer": map[string]any{"type": "string"}}}
+	if code, out := ask("elicit", map[string]any{"mode": "form", "message": "hi", "requestedSchema": schema}); code != http.StatusOK ||
+		!strings.Contains(fmt.Sprint(out["result"]), "echo: hi") {
+		t.Errorf("elicit: %d %v", code, out)
+	}
+	sample := map[string]any{"maxTokens": 10, "messages": []any{map[string]any{"role": "user", "content": map[string]any{"type": "text", "text": "hi"}}}}
+	if code, out := ask("sample", sample); code != http.StatusOK || !strings.Contains(fmt.Sprint(out["result"]), "sampled") {
+		t.Errorf("sample: %d %v", code, out)
+	}
+
+	// The page says which sessions are open.
+	w := call(t, s, "GET", fmt.Sprintf("/api/clients/%d", grantID), nil)
+	if !strings.Contains(w.Body.String(), `"live":true`) {
+		t.Errorf("open session not live: %s", w.Body.String())
+	}
+	session.Close()
+	if code, _ := ask("ping", map[string]any{}); code != http.StatusConflict {
+		t.Errorf("ping on a closed session: %d", code)
 	}
 }

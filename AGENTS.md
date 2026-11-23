@@ -203,7 +203,13 @@ way it logs in to any remote MCP server:
 - The timeout is 5 s, kept short because the go-sdk's session `Close` waits for outgoing requests:
   a client that ends its session without answering holds its own DELETE until it runs out.
 - Sessions go after 90 days, checked on insert. They go with their grant.
-- `GET /api/clients/{id}` is one grant with its registration and latest 50 sessions.
+- `GET /api/clients/{id}` is one grant with its registration and latest 50 sessions, each with
+  `live` (still open: the gateway keeps each group's `mcp.Server` to find its sessions).
+- **The page can ask an open session** (`POST /api/clients/{id}/sessions/{session}/{request}`, the
+  body the request's MCP params): `ping`, `roots`, `elicit` (form or URL mode; a URL one gets a
+  random `elicitationId`) and `sample`. The go-sdk refuses what the client didn't offer. They go out
+  on the client's standalone stream, which a live Claude Code session has open. They wait up to 10
+  minutes (a person answering) and aren't audited: the audit is of tool calls.
 
 ## The audit (`audit.go`)
 
@@ -230,8 +236,9 @@ way it logs in to any remote MCP server:
 - `/groups` (table), `/add-group`, and `/groups/<name>`: how to connect a coding agent (the exact
   `claude mcp add` command, naming the entry `<group>-bangle` so it can't clash with an older entry;
   any OAuth-capable MCP client works), members as checkboxes, and the members' live tools, with members left out and why.
-- `/clients` (grants, with revoke), `/clients/<id>` (one grant: its sessions with client, roots and
-  User-Agent, the latest initialize, the registration, and a link to its calls), and `/consent/<id>`.
+- `/clients` (grants, with revoke), `/clients/<id>` (one grant: its capabilities with a button per
+  request it can answer (`clientcaps.jsx`), its sessions with client, roots and User-Agent, the
+  latest initialize, the registration, and a link to its calls), and `/consent/<id>`.
 - `/servers/<name>/tools/<tool>` (one tool, and a form to call it).
 - `/calls` (the audit, newest first; `?client=`, `?group=`, `?server=` filter it) and `/calls/<id>`
   (arguments, the result's text as the model read it, and the raw result). JSON is highlighted, and a
@@ -393,7 +400,8 @@ Backend:
   routing a call to its member.
 - `internal/server/harness_oauth.go`: Bangle as AS for harnesses: metadata, DCR, authorize, consent,
   token, the gateway's bearer check, and the clients API (`/api/clients`).
-- `internal/server/client_sessions.go`: recording sessions, asking for roots, and `/api/clients/{id}`.
+- `internal/server/client_sessions.go`: recording sessions, asking for roots, `/api/clients/{id}`
+  and requests to an open session.
 - `internal/server/audit.go`: the tool call audit, its pruning, and `/api/calls`.
 - `internal/server/upstream_test.go`: upstream OAuth against `fakeUpstream`, an httptest MCP server
   plus its AS.
@@ -410,7 +418,7 @@ Frontend:
   the header bar's mark. `build.mjs` copies it into `dist`, unhashed.
 - `frontend/index.html`, `frontend/main.jsx` (mount), `frontend/App.jsx` (the sidebar layout, routes
   on the path, the nav, the footer), `frontend/common.jsx` (icons size, NameHeader, CopyButton, tool
-  lists), `frontend/servers.jsx`, `frontend/groups.jsx`, `frontend/clients.jsx` (clients and consent), `frontend/calls.jsx` (the audit),
+  lists), `frontend/servers.jsx`, `frontend/groups.jsx`, `frontend/clients.jsx` (clients and consent), `frontend/clientcaps.jsx` (a client's capabilities and requests), `frontend/calls.jsx` (the audit),
   `frontend/toolcall.jsx` (a tool's page and its call form),
   `frontend/markdown.jsx` (basic markdown for tool descriptions), `frontend/json.jsx` (highlighted JSON),
   `frontend/api.js` (the fetch wrapper and `useFetched`),

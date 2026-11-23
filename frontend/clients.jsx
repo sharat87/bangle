@@ -2,6 +2,7 @@ import { Ban, Check, History, X } from "lucide-preact"
 import { useState } from "preact/hooks"
 import { api, useFetched } from "./api"
 import { groupPath, iconSize, Time } from "./common"
+import { Capabilities } from "./clientcaps"
 import { JSONView } from "./json"
 
 export function clientPath(id) {
@@ -75,10 +76,11 @@ export function ClientsPage() {
 //
 // One grant and everything its client said about itself
 // (internal/server/client_sessions.go): its registration, and per MCP
-// session its initialize, User-Agent and roots.
+// session its initialize, User-Agent and roots; and its capabilities, with
+// a button per request it can answer (clientcaps.jsx).
 
 export function ClientPage({ id }) {
-	const [client] = useFetched(`/api/clients/${encodeURIComponent(id)}`)
+	const [client, reload] = useFetched(`/api/clients/${encodeURIComponent(id)}`)
 	if (client.state === "loading") return <p class="muted">Loading…</p>
 	if (client.state === "failed")
 		return (
@@ -103,6 +105,9 @@ export function ClientPage({ id }) {
 				<RevokeButton client={c} onRevoke={() => location.assign("/clients")} label="Revoke" />
 			</div>
 
+			<h2>Capabilities</h2>
+			<Capabilities client={c} onChange={reload} />
+
 			<h2>Sessions</h2>
 			<p class="muted">
 				Each time the agent connects, newest first, as it described itself. Roots are what it says it's
@@ -126,6 +131,7 @@ export function ClientPage({ id }) {
 							<tr key={se.id}>
 								<td>
 									<Time value={se.created_at} />
+									{se.live && <span class="ok"> · open</span>}
 								</td>
 								<td>
 									<ClientInfo info={se.initialize.clientInfo} />

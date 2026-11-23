@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 
@@ -52,10 +54,11 @@ const gatewayGrantKey = "bangle.grant"
 type gateway struct {
 	mu       sync.Mutex
 	handlers map[int64]http.Handler
+	servers  map[int64]*mcp.Server // the handlers' servers, for their sessions
 }
 
 func newGateway() *gateway {
-	return &gateway{handlers: map[int64]http.Handler{}}
+	return &gateway{handlers: map[int64]http.Handler{}, servers: map[int64]*mcp.Server{}}
 }
 
 // forget drops a deleted group's server.
@@ -63,6 +66,22 @@ func (g *gateway) forget(groupID int64) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	delete(g.handlers, groupID)
+	delete(g.servers, groupID)
+}
+
+// session is the open MCP session with this id, if any.
+func (g *gateway) session(id string) (*mcp.ServerSession, bool) {
+	g.mu.Lock()
+	servers := slices.Collect(maps.Values(g.servers))
+	g.mu.Unlock()
+	for _, server := range servers {
+		for ss := range server.Sessions() {
+			if ss.ID() == id {
+				return ss, true
+			}
+		}
+	}
+	return nil, false
 }
 
 func (s *Server) gatewayHandler(groupID int64) http.Handler {
@@ -85,6 +104,7 @@ func (s *Server) gatewayHandler(groupID int64) http.Handler {
 		DisableLocalhostProtection: true,
 	})
 	s.gateway.handlers[groupID] = h
+	s.gateway.servers[groupID] = server
 	return h
 }
 

@@ -33,6 +33,13 @@ import (
 // anyway, so the roots ride along on it for free.
 //
 // Sessions go after 90 days, like the audit.
+//
+// The client's page can also send an open session the requests a client
+// may answer (POST /api/clients/{id}/sessions/{session}/{request}): ping,
+// and roots/list, elicitation/create and sampling/createMessage when the
+// client offered them (the go-sdk checks). They have no client request to
+// go out on, so they use the client's standalone stream. They aren't
+// audited: the audit is of tool calls.
 
 const sessionRetention = 90 * 24 * time.Hour
 
@@ -88,7 +95,7 @@ func (s *Server) rootsUnasked(ctx context.Context, session *mcp.ServerSession) (
 // there is none. ctx decides the stream the request goes out on (see
 // above). A failure to store is logged: the caller's request (a tools/list)
 // shouldn't fail over it.
-func (s *Server) askRoots(ctx context.Context, session *mcp.ServerSession) {
+func (s *Server) askRoots(ctx context.Context, session *mcp.ServerSession) (*mcp.ListRootsResult, error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rootsTimeout)
 	defer cancel()
 	var roots, rootsErr sql.NullString
@@ -105,6 +112,7 @@ func (s *Server) askRoots(ctx context.Context, session *mcp.ServerSession) {
 		roots, rootsErr, session.ID()); err != nil {
 		log.Printf("session %s: roots were listed but not recorded: %v", session.ID(), err)
 	}
+	return res, err
 }
 
 // handleClient serves GET /api/clients/{id}: one grant, its client's
@@ -117,6 +125,7 @@ func (s *Server) handleClient(w http.ResponseWriter, r *http.Request, id int64) 
 		Initialize json.RawMessage `json:"initialize"`
 		Roots      json.RawMessage `json:"roots"`
 		RootsError *string         `json:"roots_error"`
+		Live       bool            `json:"live"` // still open, so the page can send it requests
 	}
 	var out struct {
 		ID           int64           `json:"id"`
@@ -150,7 +159,7 @@ func (s *Server) handleClient(w http.ResponseWriter, r *http.Request, id int64) 
 	out.Registration = rawOrNull(registration)
 
 	rows, err := s.db.QueryContext(r.Context(), `
-		SELECT id, created_at, user_agent, initialize, roots, roots_error
+		SELECT id, session_id, created_at, user_agent, initialize, roots, roots_error
 		FROM harness_sessions WHERE grant_id = ? ORDER BY id DESC LIMIT 50`, id)
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, err.Error())
@@ -160,12 +169,13 @@ func (s *Server) handleClient(w http.ResponseWriter, r *http.Request, id int64) 
 	out.Sessions = []sessionJSON{}
 	for rows.Next() {
 		var se sessionJSON
-		var initialize string
+		var sessionID, initialize string
 		var roots, rootsErr sql.NullString
-		if err := rows.Scan(&se.ID, &se.CreatedAt, &se.UserAgent, &initialize, &roots, &rootsErr); err != nil {
+		if err := rows.Scan(&se.ID, &sessionID, &se.CreatedAt, &se.UserAgent, &initialize, &roots, &rootsErr); err != nil {
 			writeJSONError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
+		_, se.Live = s.gateway.session(sessionID)
 		se.Initialize = json.RawMessage(initialize)
 		se.Roots = rawOrNull(roots)
 		if rootsErr.Valid {
@@ -207,6 +217,76 @@ func initializeJSON(p *mcp.InitializeParams) ([]byte, error) {
 		return nil, err
 	}
 	return json.Marshal(params)
+}
+
+// A request from the page waits at most this long: elicitation and
+// sampling wait on a person answering in the agent. The go-sdk's session
+// Close waits for it too, as for roots.
+const clientRequestTimeout = 10 * time.Minute
+
+// handleClientRequest serves POST /api/clients/{id}/sessions/{session}/{request}:
+// one request to an open session of the grant's. The body is the request's
+// params, as MCP has them; the answer is {result, duration_ms}.
+func (s *Server) handleClientRequest(w http.ResponseWriter, r *http.Request, grantID, rowID int64, request string) {
+	if r.Method != http.MethodPost {
+		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	var sessionID string
+	err := s.db.QueryRowContext(r.Context(),
+		`SELECT session_id FROM harness_sessions WHERE id = ? AND grant_id = ?`, rowID, grantID).Scan(&sessionID)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeJSONError(w, http.StatusNotFound, "no such session for this client")
+		return
+	}
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	session, ok := s.gateway.session(sessionID)
+	if !ok {
+		writeJSONError(w, http.StatusConflict, "this session is closed: the agent has to connect again")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), clientRequestTimeout)
+	defer cancel()
+	start := time.Now()
+	var result any
+	switch request {
+	case "ping":
+		err = session.Ping(ctx, nil)
+		result = map[string]any{}
+	case "roots":
+		result, err = s.askRoots(ctx, session)
+	case "elicit":
+		var p mcp.ElicitParams
+		if err := readJSON(r, &p); err != nil {
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if p.Mode == "url" && p.ElicitationID == "" {
+			if p.ElicitationID, err = randomToken(12); err != nil {
+				writeJSONError(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+		}
+		result, err = session.Elicit(ctx, &p)
+	case "sample":
+		var p mcp.CreateMessageParams
+		if err := readJSON(r, &p); err != nil {
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		result, err = session.CreateMessage(ctx, &p)
+	default:
+		writeJSONError(w, http.StatusNotFound, fmt.Sprintf("no request %q: it's ping, roots, elicit or sample", request))
+		return
+	}
+	if err != nil {
+		writeJSONError(w, http.StatusBadGateway, fmt.Sprintf("the agent didn't answer: %v", err))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"result": result, "duration_ms": time.Since(start).Milliseconds()})
 }
 
 func rawOrNull(s sql.NullString) json.RawMessage {
