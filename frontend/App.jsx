@@ -21,19 +21,26 @@ import { ToolPage } from "./toolcall"
 //   /calls            the audit: every tool call, newest first, filterable
 //   /calls/<id>       one call, with its arguments and result
 //   /consent/<id>     the consent page a harness's login lands on
+// Each route is [pattern, render, nav section, browser title]. The title is
+// set from the path alone (no waiting on fetches), so it's right on load.
 const routes = [
-	[/^\/$/, () => <ServersPage />, "servers"],
-	[/^\/add$/, () => <AddServerPage />, "servers"],
-	[/^\/servers\/([^/]+)$/, (name) => <ServerPage name={name} />, "servers"],
-	[/^\/servers\/([^/]+)\/tools\/([^/]+)$/, (server, tool) => <ToolPage server={server} tool={tool} />, "servers"],
-	[/^\/groups$/, () => <GroupsPage />, "groups"],
-	[/^\/add-group$/, () => <AddGroupPage />, "groups"],
-	[/^\/groups\/([^/]+)$/, (name) => <GroupPage name={name} />, "groups"],
-	[/^\/clients$/, () => <ClientsPage />, "clients"],
-	[/^\/clients\/([^/]+)$/, (id) => <ClientPage id={id} />, "clients"],
-	[/^\/calls$/, () => <CallsPage />, "calls"],
-	[/^\/calls\/([^/]+)$/, (id) => <CallPage id={id} />, "calls"],
-	[/^\/consent\/([^/]+)$/, (id) => <ConsentPage id={id} />, null],
+	[/^\/$/, () => <ServersPage />, "servers", () => "MCP servers"],
+	[/^\/add$/, () => <AddServerPage />, "servers", () => "Add MCP server"],
+	[/^\/servers\/([^/]+)$/, (name) => <ServerPage name={name} />, "servers", (name) => name],
+	[
+		/^\/servers\/([^/]+)\/tools\/([^/]+)$/,
+		(server, tool) => <ToolPage server={server} tool={tool} />,
+		"servers",
+		(server, tool) => `${tool} · ${server}`,
+	],
+	[/^\/groups$/, () => <GroupsPage />, "groups", () => "Groups"],
+	[/^\/add-group$/, () => <AddGroupPage />, "groups", () => "Add group"],
+	[/^\/groups\/([^/]+)$/, (name) => <GroupPage name={name} />, "groups", (name) => name],
+	[/^\/clients$/, () => <ClientsPage />, "clients", () => "Connected Clients"],
+	[/^\/clients\/([^/]+)$/, (id) => <ClientPage id={id} />, "clients", () => "Connected client"],
+	[/^\/calls$/, () => <CallsPage />, "calls", () => "Call History"],
+	[/^\/calls\/([^/]+)$/, (id) => <CallPage id={id} />, "calls", () => "Call"],
+	[/^\/consent\/([^/]+)$/, (id) => <ConsentPage id={id} />, null, () => "Approve a client"],
 ]
 
 // The nav: pages under a heading per section.
@@ -53,14 +60,18 @@ export function App() {
 	const path = location.pathname
 	let page = <NotFound path={path} />
 	let section = null
-	for (const [pattern, render, sec] of routes) {
+	let title = "Not found"
+	for (const [pattern, render, sec, pageTitle] of routes) {
 		const m = path.match(pattern)
 		if (m) {
-			page = render(...m.slice(1).map(decodeURIComponent))
+			const params = m.slice(1).map(decodeURIComponent)
+			page = render(...params)
 			section = sec
+			title = pageTitle(...params)
 			break
 		}
 	}
+	document.title = `${title} · Bangle`
 	// The layout is the whole viewport: the sidebar (brand, nav, footer) and
 	// the main area each scroll on their own (.shell in styles.css).
 	return (
