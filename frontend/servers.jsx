@@ -71,7 +71,7 @@ export function ServersPage() {
 								<td>
 									{hasTools(s) ? <ToolCount name={s.name} /> : <span class="muted">—</span>}
 								</td>
-								<td class="row-actions">
+								<td>
 									<ServerActions server={s} onChange={reload} onDelete={reload} compact />
 								</td>
 							</tr>

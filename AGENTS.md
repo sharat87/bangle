@@ -283,7 +283,7 @@ arguments as JSON, then the result as on a call's page. The call is `POST /api/s
   directly beneath, flex with gap for layout, and radio buttons or checkboxes for settings. A list of
   records with the same fields (the servers) is a plain `<table>`. A row that opens a page is
   `tr.linked`: its name is the one real `<a class="row-link">`, stretched over the row by CSS, and
-  `td.row-actions` sits above it so its buttons still work. The link reads as the row's name, not
+  other links and buttons in the row sit above it so they act on their own. The link reads as the row's name, not
   as a link, and the row highlights on hover. The servers and groups tables show no URLs; their
   pages do. Cells have padding on both sides and are vertically centred.
 - Upstream servers are called "MCP servers" in the UI. The code, API and tables say `servers`.

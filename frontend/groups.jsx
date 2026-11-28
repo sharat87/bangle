@@ -55,7 +55,7 @@ export function GroupsPage() {
 									{g.servers.length === 0 ? <span class="muted">none</span> : g.servers.join(", ")}
 								</td>
 								<td>{g.clients}</td>
-								<td class="row-actions">
+								<td>
 									<DeleteGroupButton name={g.name} onDelete={reload} compact />
 								</td>
 							</tr>

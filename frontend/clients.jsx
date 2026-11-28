@@ -60,7 +60,7 @@ export function ClientsPage() {
 								<td>
 									<Time value={c.last_used_at} />
 								</td>
-								<td class="row-actions">
+								<td>
 									<RevokeButton client={c} onRevoke={reload} />
 								</td>
 							</tr>
