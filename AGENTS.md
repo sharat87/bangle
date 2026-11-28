@@ -233,9 +233,10 @@ way it logs in to any remote MCP server:
 
 - `/` MCP servers (table: status, live tool count, actions), `/add`, `/servers/<name>` (with its groups
   as checkboxes: `PUT /api/servers/{name}/groups` sets exactly those memberships).
-- `/groups` (table), `/add-group`, and `/groups/<name>`: how to connect a coding agent (the exact
-  `claude mcp add` command, naming the entry `<group>-bangle` so it can't clash with an older entry;
-  any OAuth-capable MCP client works), members as checkboxes, and the members' live tools, with members left out and why.
+- `/groups` (table), `/add-group`, and `/groups/<name>`: how to connect a coding agent (exclusive
+  `<details>` sections for Claude Code, Antigravity, and Codex, naming the entry `<group>-bangle` so
+  it can't clash with an older entry; any OAuth-capable MCP client works), members as checkboxes, and
+  the members' live tools, with members left out and why.
 - `/clients` (grants, with revoke), `/clients/<id>` (one grant: its capabilities with a button per
   request it can answer (`clientcaps.jsx`), its sessions with client, roots and User-Agent, the
   latest initialize, the registration, and a link to its calls), and `/consent/<id>`.

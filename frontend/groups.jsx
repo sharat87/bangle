@@ -2,6 +2,7 @@ import { Plus, Save, Trash2 } from "lucide-preact"
 import { useEffect, useRef, useState } from "preact/hooks"
 import { api, useFetched } from "./api"
 import { CopyButton, groupPath, iconSize, NameHeader, serverPath, ToolItems } from "./common"
+import { JSONView } from "./json"
 
 // A group is internal/server/groups.go's groupJSON: name, servers (names),
 // local_endpoint (what agents use: http to loopback), endpoint (the same
@@ -232,22 +233,69 @@ function ConnectAgent({ group }) {
 	// show up in Claude Code as mcp__<group>-bangle__<server>__<tool>.
 	const entry = `${group.name}-bangle`
 	const claude = `claude mcp add --transport http ${entry} ${group.local_endpoint}`
+	const agy = `agy mcp add ${entry} ${group.local_endpoint}`
+	const agyConfig = { mcpServers: { [entry]: { serverUrl: group.local_endpoint } } }
+	const agyConfigJSON = JSON.stringify(agyConfig, null, 2)
+	const codex = `codex mcp add ${entry} --url ${group.local_endpoint}`
 	return (
 		<>
 			<h2>Connect a coding agent</h2>
-			<p>
-				<strong>Claude Code.</strong> In the project's directory:
-			</p>
-			<div class="row command">
-				<code>{claude}</code>
-				<CopyButton text={claude} label="Copy command" />
+			<div class="list">
+				<details name="connect-agent">
+					<summary>
+						<strong>Claude Code</strong>
+					</summary>
+					<p>In the project's directory:</p>
+					<div class="row command">
+						<code>{claude}</code>
+						<CopyButton text={claude} label="Copy command" />
+					</div>
+					<p class="muted">
+						Then run <code>/mcp</code> in Claude Code, choose <code>{entry}</code> and Authenticate (or run{" "}
+						<code>claude mcp login {entry}</code>). A browser tab opens on Bangle's consent page: approve it. Add{" "}
+						<code>--scope project</code> to share the entry through the repo's <code>.mcp.json</code>.
+					</p>
+				</details>
+				<details name="connect-agent">
+					<summary>
+						<strong>Antigravity</strong>
+					</summary>
+					<p class="row">
+						<span>
+							For one project, add to <code>.agents/mcp_config.json</code>:
+						</span>
+						<CopyButton text={agyConfigJSON} label="Copy config" />
+					</p>
+					<JSONView value={agyConfig} />
+					<p>
+						Or add it globally (<code>~/.gemini/config/mcp_config.json</code>) with the CLI:
+					</p>
+					<div class="row command">
+						<code>{agy}</code>
+						<CopyButton text={agy} label="Copy command" />
+					</div>
+					<p class="muted">
+						Then run <code>/mcp</code> in <code>agy</code> (or Customizations → Installed → MCP Servers → Authenticate
+						in the Antigravity app) and approve Bangle's consent page.
+					</p>
+				</details>
+				<details name="connect-agent">
+					<summary>
+						<strong>Codex</strong>
+					</summary>
+					<p>Add the server globally:</p>
+					<div class="row command">
+						<code>{codex}</code>
+						<CopyButton text={codex} label="Copy command" />
+					</div>
+					<p class="muted">
+						Then run <code>codex mcp login {entry}</code> and approve Bangle's consent page.{" "}
+						<code>codex mcp add</code> writes to <code>~/.codex/config.toml</code>; for one project, add{" "}
+						<code>[mcp_servers.{entry}]</code> with <code>url = "{group.local_endpoint}"</code> to{" "}
+						<code>.codex/config.toml</code>.
+					</p>
+				</details>
 			</div>
-			<p class="muted">
-				Then run <code>/mcp</code> in Claude Code, choose <code>{entry}</code> and Authenticate (or run{" "}
-				<code>claude mcp login {entry}</code>). A browser tab
-				opens on Bangle's consent page: approve it. Add <code>--scope project</code> to share the entry through the
-				repo's <code>.mcp.json</code>.
-			</p>
 			<p>
 				<strong>Any other MCP client</strong> that supports remote servers with OAuth: give it{" "}
 				<code>{group.local_endpoint}</code>. It finds Bangle's login on its own (the endpoint answers 401 with
