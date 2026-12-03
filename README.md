@@ -1,4 +1,6 @@
-# Bangle
+<!-- The logo is centred on the capitals by align="top" at the h1's line height
+     (GitHub's is 1.25 × 32px = 40px): middle and absmiddle sit it low. -->
+<h1><img src="frontend/favicon.svg" alt="" width="40" height="40" align="top"> Bangle</h1>
 
 A local MCP gateway for one person's machine.
 
