@@ -2,13 +2,20 @@
 
 A local MCP gateway for one person's machine.
 
-Log in to Linear, Notion, PostHog, Railway and other remote MCP servers once, in Bangle. Put them in
-**groups**, say one per project, and point each agent harness (Claude Code, Codex, Pi, …) at its
-group's endpoint instead of re-authorizing every server in every harness. Remote servers only, for now:
-streamable HTTP with an OAuth login and dynamic client registration.
-A group's endpoint lists every member's tool as `<server>__<tool>`, read live from the servers.
+1. Connect all MCP servers you care to use, inside Bangle.
+2. Create one/more groups with different sets of those connected servers.
+3. Each group gets an "MCP Server URL" of their own.
+4. Add such a group-URL to your local coding agent, to give it access to those MCP connections present in that group.
 
-Every tool call, with its arguments and result, is recorded and browsable in the web UI.
+That's about it.
+
+Still reading? Then we've also got:
+
+- Call History: every tool call, with its arguments and result, is recorded and browsable in the web UI.
+- List of Connected Clients.
+- List of tools in each connected server, with a little form UI to "call" them and see the result.
+
+And that's really all there is.
 
 ## Trust model: read this first
 
@@ -69,15 +76,6 @@ All settings are environment variables; `.env.example` describes each one.
 | `DB_PATH` | The SQLite file. Everything Bangle knows is in it. |
 | `BASE_URL` | What you open in the browser, e.g. `http://127.0.0.1:7060`. Upstream OAuth redirects come back to `BASE_URL/oauth/upstream/callback`. If a provider insists on https, put a local TLS proxy such as Caddy in front and use its origin. |
 | `SECRETS_KEY` | Seals tokens and keys in the DB. Losing it means logging in to every server again. |
-
-## Using it
-
-1. **Add an MCP server** by its URL and click Connect to log in.
-2. **Make a group** of servers. Its page shows the command to add it to Claude Code, e.g.
-   `claude mcp add --transport http myproject-bangle http://127.0.0.1:7060/g/myproject/mcp`.
-   Any MCP client that does OAuth works: it logs in to Bangle and you approve it in the browser.
-
-`AGENTS.md` documents the architecture and the reasoning behind it.
 
 ## License
 
