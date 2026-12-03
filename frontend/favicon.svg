@@ -1,6 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -1.375 32 32">
   <!-- Bangle: a bangle (the ring) strung with servers (the beads), which is
-       what a group is. Colours read on light and dark tab bars alike. -->
+       what a group is. Colours read on light and dark tab bars alike.
+       The drawing spans y 0.5 to 28.75 (the top bead to the ring's bottom),
+       so the viewBox starts at -1.375 to centre it: next to text, or in a
+       tab, an off-centre drawing reads as sitting high. -->
   <circle cx="16" cy="16" r="10.5" fill="none" stroke="#7c3aed" stroke-width="4.5"/>
   <circle cx="16" cy="5.5" r="4" fill="#ede9fe" stroke="#7c3aed" stroke-width="2"/>
   <circle cx="25.09" cy="21.25" r="4" fill="#ede9fe" stroke="#7c3aed" stroke-width="2"/>
