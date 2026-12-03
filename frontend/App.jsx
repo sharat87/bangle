@@ -95,7 +95,7 @@ export function App() {
 					))}
 				</nav>
 				<footer class="foot">
-					<span>Built by Shri</span>
+					<span>Built by <a href="https://sharats.me" target="_blank">Shri</a></span>
 					<Build />
 				</footer>
 			</aside>
